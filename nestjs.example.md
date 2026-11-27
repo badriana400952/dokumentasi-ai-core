@@ -214,12 +214,12 @@ export class AIService {
   async ingestUploadedFile(fileBuffer: Buffer, filename: string) {
     const docMeta = await this.prisma.document.create({ data: { filename } });
 
-    const docResult = await createDocument({
+    const docResult = await this.aiConfig.ai.document.create({
       source: fileBuffer,
       filename,
+      describeImages: false,
       filterCoverImages: false,
       minImageDimension: 80,
-      embedder: async (texts) => await this.getEmbeddings(texts),
     });
 
     const chunksToSave = docResult.chunks.map((chunk) => ({
@@ -239,16 +239,20 @@ export class AIService {
    * 2. Tanya Jawab AI Chat RAG
    */
   async generateChatAnswer(question: string) {
-    const questionEmbeddings = await this.getEmbeddings([question]);
-    const questionVector = questionEmbeddings[0] ?? [];
-
-    const similarChunks = await this.knowledgeRepo.searchSimilarChunks(questionVector, 5);
+    const q = await this.aiConfig.ai.query.create({ query: question });
+    const similarChunks = await this.knowledgeRepo.searchSimilarChunks(
+      Array.from(q.embedding),
+      5
+    );
     const relevantChunks = similarChunks.filter((c) => c.similarityScore >= RAG_MIN_SCORE);
 
     const contexts = relevantChunks.map((c) => ({
-      id: c.id,
       content: c.content,
-      source: { filename: `Document ${c.documentId ?? 'Knowledge'}` },
+      score: c.similarityScore,
+      metadata: {
+        chunkId: c.id,
+        title: `Document ${c.documentId ?? "Knowledge"}`,
+      },
     }));
 
     const answer = await this.aiConfig.ai.chat.generate({

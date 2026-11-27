@@ -382,7 +382,7 @@ export const App: React.FC = () => {
             <div>
               <span className="font-extrabold text-lg text-white">AI Knowledge Core System</span>
               <span className="ml-2 px-2 py-0.5 text-[10px] font-bold bg-blue-500/20 text-blue-400 border border-blue-500/30 rounded-full">
-                @badriana/ai-core v0.2.6
+                @badriana/ai-core v1.1.0
               </span>
             </div>
           </div>

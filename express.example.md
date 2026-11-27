@@ -207,12 +207,11 @@ export class AIService {
     const pendingUploads: { dataUrl: string; counter: number; page?: number }[] = [];
     let imageCounter = 0;
 
-    const docResult = await createDocument({
+    const docResult = await ai.document.create({
       source: fileBuffer,
       filename,
       filterCoverImages: false,
       minImageDimension: 80,
-      embedder: async (texts) => await this.getEmbeddings(texts),
       imageProcessor: async (image) => {
         imageCounter++;
         pendingUploads.push({ dataUrl: image.dataUrl, counter: imageCounter, page: image.page });
@@ -281,9 +280,13 @@ export class AIService {
     const relevantChunks = similarChunks.filter((c) => c.similarityScore >= RAG_MIN_SCORE);
 
     const contexts = relevantChunks.map((c) => ({
-      id: c.id,
       content: c.content,
-      source: { filename: `Document ${c.documentId ?? 'Knowledge'}`, page: c.imagePage ?? undefined },
+      score: c.similarityScore,
+      metadata: {
+        chunkId: c.id,
+        title: `Document ${c.documentId ?? "Knowledge"}`,
+        page: c.imagePage ?? undefined,
+      },
     }));
 
     const answer = await ai.chat.generate({

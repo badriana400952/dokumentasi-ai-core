@@ -184,10 +184,8 @@ Layer service yang melakukan pemanggilan API `@badriana/ai-core`:
 
 ```typescript
 // src/lib/services/aiService.ts
-import { createDocument } from "@badriana/ai-core";
-import { ai, aiAudio } from "../ai";
+import { ai } from "../ai";
 import { prisma } from "../prisma";
-import { uploadImageToCloudinary } from "../cloudinary";
 import { KnowledgeRepository } from "../repositories/knowledgeRepository";
 
 const RAG_MIN_SCORE = parseFloat(process.env.RAG_MIN_SCORE ?? "0.15") || 0.15;
@@ -195,25 +193,18 @@ const RAG_MIN_SCORE = parseFloat(process.env.RAG_MIN_SCORE ?? "0.15") || 0.15;
 export class AIService {
   private knowledgeRepo = new KnowledgeRepository();
 
-  private async getEmbeddings(texts: readonly string[]): Promise<number[][]> {
-    const embRes = await ai.embedding.create({ input: texts });
-    return "embeddings" in embRes
-      ? embRes.embeddings.map((e) => Array.from(e))
-      : [Array.from(embRes.embedding)];
-  }
-
   /**
    * 1. Ingesti Berkas PDF/TXT
    */
   async ingestUploadedFile(fileBuffer: Buffer, filename: string) {
     const docMeta = await prisma.document.create({ data: { filename } });
 
-    const docResult = await createDocument({
+    const docResult = await ai.document.create({
       source: fileBuffer,
       filename,
+      describeImages: false,
       filterCoverImages: false,
       minImageDimension: 80,
-      embedder: async (texts) => await this.getEmbeddings(texts),
     });
 
     const chunksToSave = docResult.chunks.map((chunk) => ({
@@ -233,16 +224,20 @@ export class AIService {
    * 2. Tanya Jawab AI Chat RAG
    */
   async generateChatAnswer(question: string) {
-    const questionEmbeddings = await this.getEmbeddings([question]);
-    const questionVector = questionEmbeddings[0] ?? [];
-
-    const similarChunks = await this.knowledgeRepo.searchSimilarChunks(questionVector, 5);
+    const q = await ai.query.create({ query: question });
+    const similarChunks = await this.knowledgeRepo.searchSimilarChunks(
+      Array.from(q.embedding),
+      5
+    );
     const relevantChunks = similarChunks.filter((c) => c.similarityScore >= RAG_MIN_SCORE);
 
     const contexts = relevantChunks.map((c) => ({
-      id: c.id,
       content: c.content,
-      source: { filename: `Document ${c.documentId ?? 'Knowledge'}` },
+      score: c.similarityScore,
+      metadata: {
+        chunkId: c.id,
+        title: `Document ${c.documentId ?? "Knowledge"}`,
+      },
     }));
 
     const answer = await ai.chat.generate({
@@ -262,15 +257,20 @@ export class AIService {
    * 3. Streaming Chat SSE RAG untuk ReadableStream Next.js App Router
    */
   async streamChatAnswer(question: string, onChunk: (text: string) => void) {
-    const questionEmbeddings = await this.getEmbeddings([question]);
-    const questionVector = questionEmbeddings[0] ?? [];
+    const q = await ai.query.create({ query: question });
+    const similarChunks = await this.knowledgeRepo.searchSimilarChunks(
+      Array.from(q.embedding),
+      5
+    );
+    const contexts = similarChunks.map((c) => ({
+      content: c.content,
+      score: c.similarityScore,
+      metadata: { chunkId: c.id },
+    }));
 
-    const similarChunks = await this.knowledgeRepo.searchSimilarChunks(questionVector, 5);
-    const contexts = similarChunks.map((c) => ({ id: c.id, content: c.content }));
-
-    const stream = await ai.chat.stream({ question, contexts });
-    for await (const chunk of stream) {
-      onChunk(chunk.text);
+    const stream = ai.chat.stream({ question, contexts });
+    for await (const delta of stream) {
+      onChunk(delta);
     }
   }
 }
