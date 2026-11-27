@@ -390,8 +390,6 @@ app.listen(PORT, () => {
 
 ---
 *Dokumentasi Arsitektur Resmi Express.js (`@badriana/ai-core`)*
-## Repo tutorial
-https://github.com/badriana400952/test-expres.example
 
 ## Repo Tutorial
 https://github.com/badriana400952/test-expres.example
